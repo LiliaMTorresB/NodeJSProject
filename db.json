@@ -13,6 +13,34 @@
       "correo": "zadkyff@gmail.com",
       "etiqueta": "Work",
       "id": "LcKDVzN5EJ4"
+    },
+    {
+      "nombre": "JJ Floss",
+      "telefono": "3223222121",
+      "correo": "jjfloss@work.com",
+      "etiqueta": "Work",
+      "id": "6kNpda8PdlQ"
+    },
+    {
+      "nombre": "Amy Lopez",
+      "telefono": "3243242424",
+      "correo": "alopez123@yahoo.com",
+      "etiqueta": "Friend",
+      "id": "CC4EMVOr6yw"
+    },
+    {
+      "nombre": "Marie Pratt",
+      "telefono": "3043040404",
+      "correo": "prattm123@yahoo.com",
+      "etiqueta": "Family",
+      "id": "3QyFiDFXWUI"
+    },
+    {
+      "nombre": "Camila Perez",
+      "telefono": "3113121314",
+      "correo": "kmilaprz@gmail.com",
+      "etiqueta": "Work",
+      "id": "d2qTk7SKhps"
     }
   ],
   "$schema": "./node_modules/json-server/schema.json"

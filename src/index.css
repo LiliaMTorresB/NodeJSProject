@@ -1,12 +1,18 @@
-/* Importación nativa del motor de Tailwind CSS */
 @import "tailwindcss";
 
-/* Configuración del fondo global personalizado */
-body {
-  background-color: #A2F4FD !important;
-  color: #1f2937;
-  font-family: system-ui, -apple-system, sans-serif;
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
+@theme {
+  --color-morado: #7c3aed;
+  --color-morado-oscuro: #5b21b6;
+  --color-menta-pastel: #CBFBF1;
+}
+
+/* Configuración base para el cuerpo de la aplicación */
+@layer base {
+  body {
+    background-color: var(--color-menta-pastel);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+    color: #374151;
+  }
 }
