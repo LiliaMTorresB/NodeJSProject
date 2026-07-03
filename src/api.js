@@ -1,65 +1,133 @@
 /**
- * SERVICIO DE API - AGENDA ADSO
- * Este archivo centraliza todas las peticiones HTTP externas utilizando Fetch API de JavaScript.
- * Al conectarse con json-server, actúa como el puente de persistencia de datos.
+ * SERVICIO DE API - AGENDA ADSO (MIGRADO A NODE.JS & PRISMA)
+ * Este archivo actúa como el puente de comunicación Full-Stack entre React y Node.js.
+ * Todas las peticiones CRUD ahora incluyen el Token JWT almacenado en el LocalStorage.
  */
 
+// URL Base de tu nuevo servidor en Node.js (Configurado en el puerto 4000)
+const API_URL = "http://localhost:4000/api";
 
-// URL Base del servidor local donde corre la base de datos simulada
-const API_URL = "http://localhost:3000/contactos";
-
+// ==========================================
+// 🔑 SECCIÓN DE AUTENTICACIÓN (Requerimiento Richard)
+// ==========================================
 
 /**
- * METODO GET: Lee y recupera todos los contactos almacenados en el archivo db.json.
- * Es una función asíncrona que retorna una Promesa con el arreglo de objetos.
+ * METODO POST: Envía las credenciales al servidor para iniciar sesión.
+ * Si es exitoso, guarda el token devuelto en el localStorage.
  */
-export async function listarContactos() {
-  const res = await fetch(API_URL); // Realiza la petición GET por defecto
-  if (!res.ok) throw new Error("Error al consultar el servidor");
-  return res.json(); // Convierte los datos binarios/texto (JSON) en un objeto nativo de JS
-}
-
-
-/**
- * METODO POST: Envía un objeto nuevo para ser guardado persistentemente en el servidor.
- * Recibe el parámetro 'nuevoContacto' desde el formulario de React.
- */
-export async function crearContacto(nuevoContacto) {
-  const res = await fetch(API_URL, {
-    method: "POST", // Especifica que insertará un nuevo registro
-    headers: {
-      "Content-Type": "application/json", // Cabecera obligatoria para indicar que enviamos un JSON
-    },
-    body: JSON.stringify(nuevoContacto), // Convierte el objeto de JS a texto plano JSON para la red
-  });
-  if (!res.ok) throw new Error("Error al crear el contacto");
-  return res.json(); // Retorna el objeto creado, incluyendo el 'id' único generado por el servidor
-}
-
-
-/**
- * METODO PUT: Reemplaza por completo los datos de un contacto existente utilizando su ID.
- * Es el núcleo del flujo de actualización (Update) requerido para solucionar datos erróneos.
- */
-export async function actualizarContactoPorId(id, datosActualizados) {
-  const res = await fetch(`${API_URL}/${id}`, {
-    method: "PUT", // Método HTTP para actualización completa del recurso
+export async function iniciarSesion(email, password) {
+  const res = await fetch(`${API_URL}/auth/login`, {
+    method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(datosActualizados), // Envía los datos modificados del formulario
+    body: JSON.stringify({ email, password }),
   });
-  if (!res.ok) throw new Error("Error al actualizar el contacto");
-  return res.json(); // Retorna el contacto actualizado con sus nuevos datos
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || "Error al iniciar sesión");
+  
+  // Guardamos el token de seguridad de forma persistente en el navegador
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("user", JSON.stringify(data.user));
+  
+  return data;
+}
+
+/**
+ * METODO POST: Registra un nuevo usuario en la base de datos de Prisma.
+ */
+export async function registrarUsuario(email, password) {
+  const res = await fetch(`${API_URL}/auth/register`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ email, password }),
+  });
+
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || "Error en el registro");
+  return data;
+}
+
+/**
+ * FUNCIÓN AUXILIAR: Cierra la sesión limpiando las credenciales de la memoria.
+ */
+export function cerrarSesion() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
 }
 
 
+// ==========================================
+// 📇 SECCIÓN DE CONTACTOS PROTEGIDOS (Requerimiento Cristian)
+// ==========================================
+
 /**
- * METODO DELETE: Remueve un registro específico de la base de datos simulada usando su ID único.
+ * METODO GET: Recupera únicamente los contactos pertenecientes al usuario logueado.
+ */
+export async function listarContactos() {
+  const token = localStorage.getItem("token");
+
+  const res = await fetch(`${API_URL}/contactos`, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}` // Inyección obligatoria del token para el authMiddleware
+    }
+  });
+  if (!res.ok) throw new Error("Error al consultar el servidor");
+  return res.json();
+}
+
+/**
+ * METODO POST: Guarda un contacto asociándolo automáticamente al ID del usuario activo.
+ */
+export async function crearContacto(nuevoContacto) {
+  const token = localStorage.getItem("token");
+
+  const res = await fetch(`${API_URL}/contactos`, {
+    method: "POST", 
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`
+    },
+    body: JSON.stringify(nuevoContacto), 
+  });
+  if (!res.ok) throw new Error("Error al crear el contacto");
+  return res.json(); 
+}
+
+/**
+ * METODO PUT: Actualiza los campos de un contacto validando la propiedad en el servidor.
+ */
+export async function actualizarContactoPorId(id, datosActualizados) {
+  const token = localStorage.getItem("token");
+
+  const res = await fetch(`${API_URL}/contactos/${id}`, {
+    method: "PUT", 
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`
+    },
+    body: JSON.stringify(datosActualizados), 
+  });
+  if (!res.ok) throw new Error("Error al actualizar el contacto");
+  return res.json(); 
+}
+
+/**
+ * METODO DELETE: Remueve el contacto de forma física en la BD relacional de SQLite.
  */
 export async function eliminarContactoPorId(id) {
-  const res = await fetch(`${API_URL}/${id}`, {
-    method: "DELETE", // Método HTTP para destrucción/eliminación del recurso
+  const token = localStorage.getItem("token");
+
+  const res = await fetch(`${API_URL}/contactos/${id}`, {
+    method: "DELETE", 
+    headers: {
+      "Authorization": `Bearer ${token}`
+    }
   });
   if (!res.ok) throw new Error("Error al eliminar el contacto");
   return res.json();

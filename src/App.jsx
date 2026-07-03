@@ -1,56 +1,76 @@
 /**
- * COMPONENTE PRINCIPAL - APP
+ * COMPONENTE PRINCIPAL - APP (MIGRADO A APB FULL-STACK)
  * Actúa como el orquestador o contenedor inteligente del proyecto.
- * Centraliza la "Fuente de la Verdad" (estados) y distribuye los datos mediante Props.
+ * Centraliza la "Fuente de la Verdad" (estados) y maneja el control de acceso de sesión.
  */
 import { useEffect, useState } from "react";
-import { listarContactos, crearContacto, eliminarContactoPorId, actualizarContactoPorId } from "./api.js";
+import { listarContactos, crearContacto, eliminarContactoPorId, actualizarContactoPorId, cerrarSesion } from "./api.js";
 import FormularioContacto from "./components/FormularioContacto";
 import ContactoCard from "./components/ContactoCard";
+import Login from "./components/Login"; // <-- Importamos tu nuevo componente de autenticación
 
 export default function App() {
-  // --- ESTADOS NATIVOS DE REACT ---
+  // --- ESTADO DE AUTENTICACIÓN (Richard) ---
+  const [user, setUser] = useState(null); // Almacena el objeto del usuario activo { id, email }
+
+  // --- ESTADOS NATIVOS DE REACT (Cristian) ---
   const [contactos, setContactos] = useState([]); // Almacena la colección original de contactos del backend
   const [cargando, setCargando] = useState(true); // Controla el estado visual de carga asíncrona de la UI
   const [error, setError] = useState("");         // Almacena hilos de texto con errores amigables para el usuario
   
-  // ESTADOS V8: Controlan los inputs de filtrado y ordenamiento interactivo (Mini Reto)
+  // ESTADOS V8: Controlan los inputs de filtrado y ordenamiento interactivo
   const [busqueda, setBusqueda] = useState("");   // Captura cada pulsación del teclado en el buscador
   const [ordenAsc, setOrdenAsc] = useState(true); // Booleano: true = Orden A-Z, false = Orden Z-A
 
   // ESTADO UPDATE: Controla qué contacto seleccionó el usuario para modificar
   const [contactoEnEdicion, setContactoEnEdicion] = useState(null); // Inicia en null (modo creación)
 
-  // --- EFECTOS COLATERALES (SIDE EFFECTS) ---
-  // El hook useEffect maneja operaciones externas al ciclo básico de renderizado de React
+  // --- EFECTO 1: VERIFICAR SESIÓN ACTIVA AL INICIAR LA APP ---
   useEffect(() => {
+    const usuarioGuardado = localStorage.getItem("user");
+    if (usuarioGuardado) {
+      setUser(JSON.parse(usuarioGuardado));
+    }
+  }, []);
+
+  // --- EFECTO 2: CARGAR CONTACTOS SOLO SI EL USUARIO ESTÁ LOGUEADO ---
+  useEffect(() => {
+    // Si no hay usuario logueado, no intentamos consultar la API protegida
+    if (!user) return;
+
     async function cargarContactos() {
       try {
+        setCargando(true);
         setError(""); // Resetea errores previos
-        const data = await listarContactos(); // Petición HTTP GET asíncrona
+        const data = await listarContactos(); // Petición HTTP GET asíncrona con Token JWT
         setContactos(data); // Inyección de datos en el estado, disparando el re-renderizado
       } catch (err) {
         console.error(err);
-        setError("No se pudieron cargar los contactos. Verifica que el servidor esté encendido.");
+        setError("No se pudieron cargar tus contactos. Verifica la conexión con el servidor.");
       } finally {
         setCargando(false); // Apaga el spinner/animación pase lo que pase
       }
     }
     cargarContactos();
-  }, []); // El array de dependencias vacío [] garantiza que solo se ejecute al montar el componente
+  }, [user]); // Se vuelve a disparar inmediatamente si el estado 'user' cambia (Login/Logout)
 
   // --- MANEJADORES DE ACCIONES (HANDLERS) ---
+
+  const handleLogout = () => {
+    cerrarSesion();
+    setContactos([]); // Limpiamos el estado por seguridad
+    setUser(null);    // Devuelve al aprendiz a la pantalla de Login automáticamente
+  };
 
   // Guarda un nuevo contacto en el servidor y muta el estado local de forma segura
   const agregarContacto = async (nuevo) => {
     try {
       const creado = await crearContacto(nuevo); // Petición POST
-      // Uso del callback de actualización segura de estado (operador spread) para evitar mutaciones directas
       setContactos((prev) => [...prev, creado]);
     } catch (err) {
       console.error(err);
       setError("Fallo en la comunicación al registrar el contacto.");
-      throw err; // Lanza el error para evitar que el formulario se limpie si falla la API
+      throw err; 
     }
   };
 
@@ -58,7 +78,6 @@ export default function App() {
   const actualizarContacto = async (id, datosModificados) => {
     try {
       const actualizado = await actualizarContactoPorId(id, datosModificados); // Petición PUT
-      // Mapeamos el arreglo: reemplazamos el contacto viejo con el objeto nuevo que devolvió la API
       setContactos((prev) => prev.map((c) => (c.id === id ? actualizado : c)));
       setContactoEnEdicion(null); // Cambia el formulario de vuelta a Modo Creación
     } catch (err) {
@@ -72,9 +91,8 @@ export default function App() {
   const eliminarContacto = async (id) => {
     try {
       await eliminarContactoPorId(id); // Petición DELETE
-      // Inmutable: Filtra el arreglo local excluyendo el id destruido
       setContactos((prev) => prev.filter((c) => c.id !== id));
-      if (contactoEnEdicion?.id === id) setContactoEnEdicion(null); // Resetea el formulario si se borró lo que se editaba
+      if (contactoEnEdicion?.id === id) setContactoEnEdicion(null); 
     } catch (err) {
       console.error(err);
       setError("No se pudo remover el contacto. Revisa la estabilidad del servidor.");
@@ -82,47 +100,62 @@ export default function App() {
   };
 
   // --- PROCESAMIENTO INTERMEDIO DE DATOS (TRANSFORMACIONES EN MEMORIA) ---
-  // NOTA EVALUACIÓN: No modificamos el estado 'contactos'. Creamos variables intermedias.
-
-  // 1ra Transformación: Filtrado reactivo basado en el estado 'busqueda'
   const contactosFiltrados = contactos.filter((contacto) => {
     const termino = busqueda.toLowerCase();
     const nombre = contacto.nombre.toLowerCase();
     const telefono = (contacto.telefono || "").toLowerCase();
     const correo = (contacto.correo || "").toLowerCase();
 
-    // Retorna true si el término coincide en cualquiera de los tres campos de texto
     return nombre.includes(termino) || telefono.includes(termino) || correo.includes(termino);
   });
 
-  // 2da Transformación: Ordenamiento alfabético A-Z / Z-A por el campo 'nombre'
-  // Usamos [...contactosFiltrados] para crear una copia superficial ya que .sort() muta el array por referencia
   const contactosOrdenados = [...contactosFiltrados].sort((a, b) => {
     const nombreA = a.nombre.toLowerCase();
     const nombreB = b.nombre.toLowerCase();
 
-    if (nombreA < nombreB) return ordenAsc ? -1 : 1; // Alternación ternaria dinámica
+    if (nombreA < nombreB) return ordenAsc ? -1 : 1; 
     if (nombreA > nombreB) return ordenAsc ? 1 : -1;
-    return 0; // Son idénticos
+    return 0; 
   });
 
+  // 🚪 GUARDARRAÍL DE SEGURIDAD INTERNA: Si no hay login, cortamos el renderizado y mostramos el formulario de Login
+  if (!user) {
+    return <Login onLoginSuccess={(userData) => setUser(userData)} />;
+  }
+
+  // 📑 INTERFAZ COMPLETA DE LA AGENDA DESBLOQUEADA
   return (
     <div className="min-h-screen w-full bg-menta-pastel p-4 flex flex-col items-center font-sans">
       
-      {/* Encabezado Principal de la Interfaz */}
-      <header className="w-full max-w-4xl bg-transparent mt-6 mb-8 text-center">
-        <h1 className="text-4xl md:text-5xl font-black text-morado tracking-tight drop-shadow-sm uppercase">
-          Agenda ADSO
-        </h1>
-        <p className="text-sm md:text-md font-bold text-gray-600 mt-2">
-          Desarrollo Web ReactJS  Ficha 3314811
-        </p>
+      {/* Encabezado Principal de la Interfaz con Control de Perfil */}
+      <header className="w-full max-w-4xl bg-white mt-6 mb-8 p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
+        <div className="text-center sm:text-left">
+          <h1 className="text-3xl md:text-4xl font-black text-morado tracking-tight uppercase">
+            Agenda ADSO
+          </h1>
+          <p className="text-xs font-bold text-gray-500 mt-0.5">
+            Desarrollo Web ReactJS & NodeJS
+          </p>
+        </div>
+        
+        {/* Barra de estado de usuario y botón de salida requerida por Richard */}
+        <div className="flex items-center gap-3 bg-gray-50 px-4 py-2 rounded-xl border border-gray-200">
+          <span className="text-xs md:text-sm font-semibold text-gray-700">
+            👤 {user.email}
+          </span>
+          <button
+            onClick={handleLogout}
+            className="bg-red-500 hover:bg-red-600 text-white font-bold text-xs px-3 py-1.5 rounded-lg active:scale-95 transition-all cursor-pointer"
+          >
+            Cerrar Sesión
+          </button>
+        </div>
       </header>
 
       {/* Grid del Layout de la Aplicación */}
       <main className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-6 items-start px-2">
         
-        {/* Columna Izquierda: Formulario Dinámico (Pasa estados de edición como props) */}
+        {/* Columna Izquierda: Formulario Dinámico */}
         <section className="md:col-span-1 bg-white p-5 rounded-2xl shadow-md border border-gray-100">
           <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
             {contactoEnEdicion ? "✏️ Editar Contacto" : "👤 Nuevo Contacto"}
@@ -141,16 +174,15 @@ export default function App() {
             📇 Contactos Guardados
           </h2>
 
-          {/* Barra de Búsqueda con vinculación bidireccional (Controlled Input) */}
+          {/* Barra de Búsqueda con vinculación bidireccional */}
           <div className="flex flex-col sm:flex-row gap-3 w-full bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
             <input
               type="text"
               placeholder="Buscar por nombre, teléfono o correo..."
-              value={busqueda} // Enlace del valor al estado
-              onChange={(e) => setBusqueda(e.target.value)} // Evento que muta el estado de búsqueda
+              value={busqueda} 
+              onChange={(e) => setBusqueda(e.target.value)} 
               className="w-full sm:flex-1 p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-morado text-gray-800"
             />
-            {/* Botón que alterna el booleano de ordenamiento con una función de callback negada */}
             <button
               type="button"
               onClick={() => setOrdenAsc((prev) => !prev)}
@@ -167,28 +199,27 @@ export default function App() {
             </div>
           )}
 
-          {/* CONTROL DEL FLUJO DE RENDERIZADO (EVALUACIÓN DE ESTADOS ASÍNCRONOS) */}
+          {/* CONTROL DEL FLUJO DE RENDERIZADO */}
           {cargando ? (
             <div className="text-center py-10 font-bold text-morado animate-bounce">
-              Cargando conexiones con el servidor...
+              Cargando conexiones con el servidor de Prisma...
             </div>
           ) : contactosOrdenados.length === 0 ? (
             <div className="text-center py-12 bg-white rounded-2xl shadow-sm border border-gray-100 text-gray-500 font-medium">
               No se encontraron contactos que coincidan con la búsqueda.
             </div>
           ) : (
-            // Lista Dinámica: Iteramos nuestro arreglo final transformado usando .map()
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {contactosOrdenados.map((contacto) => (
                 <ContactoCard
-                  key={contacto.id} // Prop 'key' obligatoria para que React identifique elementos de manera óptima
+                  key={contacto.id} 
                   id={contacto.id}
                   nombre={contacto.nombre}
                   telefono={contacto.telefono}
                   correo={contacto.correo}
                   etiqueta={contacto.etiqueta}
                   onEliminar={() => eliminarContacto(contacto.id)}
-                  onEditar={() => setContactoEnEdicion(contacto)} // Carga los datos de esta tarjeta en el formulario
+                  onEditar={() => setContactoEnEdicion(contacto)} 
                 />
               ))}
             </div>
@@ -199,7 +230,7 @@ export default function App() {
       {/* Footer Estático */}
       <footer className="w-full max-w-4xl mt-auto pt-12 pb-6 text-center text-xs font-semibold text-gray-500 tracking-wide">
         <div className="border-t border-gray-300/40 pt-4 flex flex-col sm:flex-row justify-between items-center gap-2 px-4">
-          <p>Instructor: Cristian Acevedo</p>
+          <p>Instructores: Cristian Acevedo & Richard</p>
           <p className="text-morado font-bold">Aprendiz: Lilia Torres</p>
         </div>
       </footer>
